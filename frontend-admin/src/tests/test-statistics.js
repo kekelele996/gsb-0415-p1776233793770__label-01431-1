@@ -328,5 +328,282 @@ function registerStatisticsTests(testRunner) {
   });
 }
 
+  // ========================
+  // 边界测试：列识别异常情况
+  // ========================
+  
+  testRunner.test('identifyColumns - 列顺序不标准时仍能正确识别', () => {
+    const stats = new StatisticsModule();
+    const headers = ['数量', '金额', '部门', '日期', '物品名称', '单价'];
+    const result = stats.identifyColumns(headers);
+    
+    Assert.equal(result.department, 2, '部门列应为索引2');
+    Assert.equal(result.itemName, 4, '物品名称列应为索引4');
+    Assert.equal(result.quantity, 0, '数量列应为索引0');
+    Assert.equal(result.amount, 1, '金额列应为索引1');
+    Assert.equal(result.unitPrice, 5, '单价列应为索引5');
+    Assert.equal(result.date, 3, '日期列应为索引3');
+  });
+
+  testRunner.test('identifyColumns - 部分列缺失时应返回-1', () => {
+    const stats = new StatisticsModule();
+    const headers = ['部门', '物品名称', '数量']; // 缺少金额、单价、日期
+    const result = stats.identifyColumns(headers);
+    
+    Assert.equal(result.department, 0);
+    Assert.equal(result.itemName, 1);
+    Assert.equal(result.quantity, 2);
+    Assert.equal(result.amount, -1, '无金额列应返回-1');
+    Assert.equal(result.unitPrice, -1, '无单价列应返回-1');
+    Assert.equal(result.date, -1, '无日期列应返回-1');
+  });
+
+  testRunner.test('identifyColumns - 空表头应返回全-1', () => {
+    const stats = new StatisticsModule();
+    const headers = [];
+    const result = stats.identifyColumns(headers);
+    
+    Object.values(result).forEach(val => {
+      Assert.equal(val, -1, '所有列索引应为-1');
+    });
+  });
+
+  testRunner.test('identifyColumns - 重复列名时应取最后一个匹配', () => {
+    const stats = new StatisticsModule();
+    const headers = ['部门', '金额', '部门', '金额'];
+    const result = stats.identifyColumns(headers);
+    
+    Assert.equal(result.department, 2, '重复部门列应取最后一个索引');
+    Assert.equal(result.amount, 3, '重复金额列应取最后一个索引');
+  });
+
+  testRunner.test('identifyColumns - 表头包含空值时仍能正常识别', () => {
+    const stats = new StatisticsModule();
+    const headers = ['部门', '', null, undefined, '金额', '数量'];
+    const result = stats.identifyColumns(headers);
+    
+    Assert.equal(result.department, 0);
+    Assert.equal(result.amount, 4);
+    Assert.equal(result.quantity, 5);
+  });
+
+  // ========================
+  // 边界测试：数值异常情况
+  // ========================
+  
+  testRunner.test('analyzeDepartmentAmount - 数量为零时应正确统计', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['人事部', '打印纸', 0, 85, 0],
+        ['人事部', '签字笔', 20, 12, 240],
+        ['财务部', '计算器', 0, 68, 0],
+        ['财务部', '账本', 10, 15, 150]
+      ],
+      parseNumber: (val) => typeof val === 'number' ? val : parseFloat(val) || 0
+    };
+    
+    const colMapping = {
+      department: 0,
+      quantity: 2,
+      unitPrice: 3,
+      amount: 4
+    };
+    
+    const result = stats.analyzeDepartmentAmount(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 390, '总金额应为390');
+    Assert.equal(result.details.find(d => d.name === '人事部').amount, 240, '人事部金额应为240');
+    Assert.equal(result.details.find(d => d.name === '财务部').amount, 150, '财务部金额应为150');
+  });
+
+  testRunner.test('analyzeDepartmentAmount - 金额为零时应正确计算百分比', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['A部门', '物品1', 0, 100, 0],
+        ['B部门', '物品2', 10, 50, 500],
+        ['C部门', '物品3', 0, 50, 0]
+      ],
+      parseNumber: (val) => typeof val === 'number' ? val : parseFloat(val) || 0
+    };
+    
+    const colMapping = { department: 0, amount: 4 };
+    const result = stats.analyzeDepartmentAmount(mockHandler, colMapping);
+    
+    Assert.equal(result.details[0].percentage, '100.00', 'B部门应占100%');
+    Assert.equal(result.details.find(d => d.name === 'A部门').percentage, '0.00', 'A部门应占0%');
+  });
+
+  testRunner.test('analyzeDepartmentQuantity - 数量为负数时应视为0', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['行政部', '纸杯', 100],
+        ['行政部', '垃圾袋', -50], // 负数
+        ['市场部', '名片', -200], // 负数
+        ['市场部', '文件夹', 30]
+      ],
+      parseNumber: (val) => typeof val === 'number' ? val : parseFloat(val) || 0
+    };
+    
+    const colMapping = { department: 0, quantity: 2 };
+    const result = stats.analyzeDepartmentQuantity(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 130, '总数量应为130（负数忽略）');
+    Assert.equal(result.details.find(d => d.name === '行政部').quantity, 50, '行政部数量应为50');
+  });
+
+  // ========================
+  // 边界测试：非数值数据处理
+  // ========================
+  
+  testRunner.test('analyzeDepartmentAmount - 金额列混入文字时应正确转换', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['人事部', '打印纸', 10, 85, '850元'],
+        ['人事部', '签字笔', 20, 12, '¥240'],
+        ['财务部', '计算器', 5, 68, '合计：340'],
+        ['财务部', '账本', 10, 15, '150.00']
+      ],
+      parseNumber: (val) => {
+        if (typeof val === 'number') return val;
+        const num = parseFloat(String(val).replace(/[^0-9.]/g, ''));
+        return isNaN(num) ? 0 : num;
+      }
+    };
+    
+    const colMapping = { department: 0, amount: 4 };
+    const result = stats.analyzeDepartmentAmount(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 1580, '总金额应为1580（含文字的金额应正确转换）');
+  });
+
+  testRunner.test('analyzeDepartmentQuantity - 数量列包含非数字字符时应视为0', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['行政部', '纸杯', '100个'],
+        ['行政部', '垃圾袋', '五十'], // 中文数字
+        ['市场部', '名片', '200'],
+        ['市场部', '文件夹', ''] // 空值
+      ],
+      parseNumber: (val) => {
+        if (typeof val === 'number') return val;
+        const num = parseFloat(String(val));
+        return isNaN(num) ? 0 : num;
+      }
+    };
+    
+    const colMapping = { department: 0, quantity: 2 };
+    const result = stats.analyzeDepartmentQuantity(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 300, '总数量应为300（非数字值视为0）');
+  });
+
+  testRunner.test('calculateSummary - 混合非数值数据时应正确汇总', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['人事部', '打印纸', '10', 85, '850元'],
+        ['财务部', '计算器', '五', 68, '340'],
+        ['技术部', '鼠标', '20', 60, '600元整']
+      ],
+      parseNumber: (val) => {
+        if (typeof val === 'number') return val;
+        const num = parseFloat(String(val).replace(/[^0-9.]/g, ''));
+        return isNaN(num) ? 0 : num;
+      }
+    };
+    
+    const colMapping = {
+      department: 0,
+      quantity: 2,
+      amount: 4
+    };
+    
+    const result = stats.calculateSummary(mockHandler, colMapping);
+    
+    Assert.equal(result.totalAmount, 1790, '总金额应为1790');
+    Assert.equal(result.totalQuantity, 30, '总数量应为30（中文数字视为0）');
+  });
+
+  // ========================
+  // 边界测试：极端数据情况
+  // ========================
+  
+  testRunner.test('analyzeDepartmentAmount - 所有金额为零时应返回正确结构', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['A部门', '物品1', 0, 100, 0],
+        ['B部门', '物品2', 0, 50, 0],
+        ['C部门', '物品3', 0, 50, 0]
+      ],
+      parseNumber: (val) => typeof val === 'number' ? val : parseFloat(val) || 0
+    };
+    
+    const colMapping = { department: 0, amount: 4 };
+    const result = stats.analyzeDepartmentAmount(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 0, '总金额应为0');
+    result.details.forEach(d => {
+      Assert.equal(d.percentage, '0.00', '所有部门百分比应为0%');
+    });
+    Assert.equal(result.labels.length, 3, '应包含所有部门');
+  });
+
+  testRunner.test('analyze - 所有数据无效时应返回空结果', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      headers: ['部门', '金额'],
+      cleanedData: [
+        ['', ''],
+        ['', 0],
+        [null, 'abc'],
+        [undefined, '123']
+      ],
+      parseNumber: (val) => parseFloat(val) || 0
+    };
+    
+    const result = stats.analyze(mockHandler);
+    
+    Assert.deepEqual(result.departmentAmount.labels, [], '无有效部门时应返回空');
+    Assert.equal(result.summary.totalAmount, 123, '有效金额应被统计');
+    Assert.equal(result.summary.departmentCount, 0, '无有效部门时部门数应为0');
+  });
+
+  testRunner.test('analyzeDepartmentAmount - 无金额列也无数量单价列时应返回零', () => {
+    const stats = new StatisticsModule();
+    
+    const mockHandler = {
+      cleanedData: [
+        ['人事部', '打印纸'],
+        ['财务部', '计算器']
+      ],
+      parseNumber: (val) => typeof val === 'number' ? val : parseFloat(val) || 0
+    };
+    
+    const colMapping = {
+      department: 0,
+      amount: -1,
+      quantity: -1,
+      unitPrice: -1
+    };
+    
+    const result = stats.analyzeDepartmentAmount(mockHandler, colMapping);
+    
+    Assert.equal(result.total, 0, '无金额相关列时总金额应为0');
+  });
+
 // 导出测试注册函数
 window.registerStatisticsTests = registerStatisticsTests;
