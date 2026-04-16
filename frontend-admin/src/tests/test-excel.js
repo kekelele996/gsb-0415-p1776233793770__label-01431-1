@@ -119,6 +119,200 @@ function registerExcelTests(testRunner) {
   });
 
   // ========================
+  // 测试：边界情况 - 数量为零
+  // ========================
+
+  testRunner.test('groupBy - 数量为零时应正确求和', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['部门', '物品', '数量'];
+    handler.cleanedData = [
+      ['人事部', '打印纸', 0],
+      ['人事部', '签字笔', 0],
+      ['财务部', '计算器', 100]
+    ];
+    
+    const result = handler.groupBy('部门', '数量', 'sum');
+    
+    Assert.equal(result['人事部'], 0, '人事部总数量应为0');
+    Assert.equal(result['财务部'], 100, '财务部总数量应为100');
+  });
+
+  testRunner.test('groupBy - 数量全部为零时求和结果应为零', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['部门', '物品', '数量'];
+    handler.cleanedData = [
+      ['人事部', '打印纸', 0],
+      ['财务部', '计算器', 0]
+    ];
+    
+    const result = handler.groupBy('部门', '数量', 'sum');
+    
+    Assert.equal(result['人事部'], 0, '人事部总数量应为0');
+    Assert.equal(result['财务部'], 0, '财务部总数量应为0');
+  });
+
+  testRunner.test('getSummary - 数量为零时应正确统计', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['物品', '数量'];
+    handler.cleanedData = [
+      ['打印纸', 0],
+      ['签字笔', 0],
+      ['计算器', 50]
+    ];
+    
+    const result = handler.getSummary('数量');
+    
+    Assert.equal(result.sum, 50, '总和应为50，零值被过滤');
+    Assert.equal(result.count, 1, '有效计数应为1');
+    Assert.equal(result.min, 50, '最小值应为50');
+    Assert.equal(result.max, 50, '最大值应为50');
+  });
+
+  testRunner.test('getSummary - 全部为零时应返回零统计', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['物品', '数量'];
+    handler.cleanedData = [
+      ['打印纸', 0],
+      ['签字笔', 0]
+    ];
+    
+    const result = handler.getSummary('数量');
+    
+    Assert.equal(result.sum, 0, '总和应为0');
+    Assert.equal(result.count, 0, '有效计数应为0');
+    Assert.equal(result.avg, 0, '平均值应为0');
+  });
+
+  // ========================
+  // 测试：边界情况 - 金额列混入文字
+  // ========================
+
+  testRunner.test('parseNumber - 金额列含文字时应提取数字', () => {
+    const handler = new ExcelHandler();
+    
+    Assert.equal(handler.parseNumber('共850元'), 850, '应从"共850元"中提取850');
+    Assert.equal(handler.parseNumber('240元整'), 240, '应从"240元整"中提取240');
+    Assert.equal(handler.parseNumber('合计:340'), 340, '应从"合计:340"中提取340');
+    Assert.equal(handler.parseNumber('金额：123.45'), 123.45, '应从"金额：123.45"中提取123.45');
+  });
+
+  testRunner.test('parseNumber - 金额列为纯文字时应返回0', () => {
+    const handler = new ExcelHandler();
+    
+    Assert.equal(handler.parseNumber('待定'), 0, '"待定"应返回0');
+    Assert.equal(handler.parseNumber('待审批'), 0, '"待审批"应返回0');
+    Assert.equal(handler.parseNumber('暂无'), 0, '"暂无"应返回0');
+    Assert.equal(handler.parseNumber('审核中'), 0, '"审核中"应返回0');
+  });
+
+  testRunner.test('groupBy - 金额列混合文字时应正确求和', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['部门', '物品', '金额'];
+    handler.cleanedData = [
+      ['人事部', '打印纸', '850元'],
+      ['人事部', '签字笔', '240元整'],
+      ['财务部', '计算器', '合计:340'],
+      ['技术部', '鼠标', '待定']
+    ];
+    
+    const result = handler.groupBy('部门', '金额', 'sum');
+    
+    Assert.equal(result['人事部'], 1090, '人事部总金额应为850+240=1090');
+    Assert.equal(result['财务部'], 340, '财务部总金额应为340');
+    Assert.equal(result['技术部'], 0, '技术部总金额应为0（纯文字）');
+  });
+
+  testRunner.test('getSummary - 金额列混合文字时应正确统计', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['物品', '金额'];
+    handler.cleanedData = [
+      ['打印纸', '850元'],
+      ['签字笔', '240元整'],
+      ['计算器', '合计:340'],
+      ['鼠标', '待定']
+    ];
+    
+    const result = handler.getSummary('金额');
+    
+    Assert.equal(result.sum, 1430, '总和应为850+240+340=1430');
+    Assert.equal(result.count, 3, '有效计数应为3');
+  });
+
+  // ========================
+  // 测试：边界情况 - 列顺序不标准
+  // ========================
+
+  testRunner.test('getColumnIndex - 列顺序颠倒时应正确找到列', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['金额', '数量', '物品名称', '部门', '日期'];
+    
+    Assert.equal(handler.getColumnIndex('部门'), 3, '部门列在索引3');
+    Assert.equal(handler.getColumnIndex('物品名称'), 2, '物品名称列在索引2');
+    Assert.equal(handler.getColumnIndex('数量'), 1, '数量列在索引1');
+    Assert.equal(handler.getColumnIndex('金额'), 0, '金额列在索引0');
+  });
+
+  testRunner.test('getColumnIndex - 列随机排列时应正确找到列', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['单价', '规格', '部门', '数量', '金额', '物品名称', '备注', '日期'];
+    
+    Assert.equal(handler.getColumnIndex('部门'), 2, '部门列在索引2');
+    Assert.equal(handler.getColumnIndex('物品名称'), 5, '物品名称列在索引5');
+    Assert.equal(handler.getColumnIndex('数量'), 3, '数量列在索引3');
+    Assert.equal(handler.getColumnIndex('单价'), 0, '单价列在索引0');
+    Assert.equal(handler.getColumnIndex('金额'), 4, '金额列在索引4');
+  });
+
+  testRunner.test('groupBy - 非标准列顺序时统计应正确', () => {
+    const handler = new ExcelHandler();
+    // 列顺序: 金额, 数量, 物品名称, 部门
+    handler.headers = ['金额', '数量', '物品名称', '部门'];
+    handler.cleanedData = [
+      [850, 10, '打印纸', '人事部'],
+      [240, 20, '签字笔', '人事部'],
+      [340, 5, '计算器', '财务部']
+    ];
+    
+    const result = handler.groupBy('部门', '金额', 'sum');
+    
+    Assert.equal(result['人事部'], 1090, '人事部总金额应为850+240=1090');
+    Assert.equal(result['财务部'], 340, '财务部总金额应为340');
+  });
+
+  testRunner.test('getColumnData - 非标准列顺序时应获取正确数据', () => {
+    const handler = new ExcelHandler();
+    // 列顺序: 日期, 部门, 金额, 数量, 物品
+    handler.headers = ['日期', '部门', '金额', '数量', '物品'];
+    handler.cleanedData = [
+      ['2024-01-15', '人事部', 850, 10, '打印纸'],
+      ['2024-01-16', '财务部', 340, 5, '计算器']
+    ];
+    
+    const departments = handler.getColumnData(1);
+    const amounts = handler.getColumnData(2);
+    
+    Assert.deepEqual(departments, ['人事部', '财务部'], '应正确获取部门列');
+    Assert.deepEqual(amounts, [850, 340], '应正确获取金额列');
+  });
+
+  testRunner.test('getUniqueValues - 非标准列顺序时应获取正确唯一值', () => {
+    const handler = new ExcelHandler();
+    // 列顺序: 数量, 金额, 部门, 物品
+    handler.headers = ['数量', '金额', '部门', '物品'];
+    handler.cleanedData = [
+      [10, 850, '人事部', '打印纸'],
+      [20, 240, '人事部', '签字笔'],
+      [5, 340, '财务部', '计算器']
+    ];
+    
+    const result = handler.getUniqueValues('部门');
+    
+    Assert.equal(result.length, 2, '应有2个唯一部门');
+    Assert.contains(result, '人事部');
+    Assert.contains(result, '财务部');
+  });
+
+  // ========================
   // 测试：列索引查找功能
   // ========================
 
