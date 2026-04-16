@@ -338,6 +338,96 @@ function registerExcelTests(testRunner) {
   });
 
   // ========================
+  // 边界测试：数量为零的情况
+  // ========================
+
+  testRunner.test('parseNumber - 应正确解析数量为0的情况', () => {
+    const handler = new ExcelHandler();
+    
+    Assert.equal(handler.parseNumber(0), 0, '数字0应返回0');
+    Assert.equal(handler.parseNumber('0'), 0, '字符串0应返回0');
+    Assert.equal(handler.parseNumber(' 0 '), 0, '带空格的0应返回0');
+  });
+
+  testRunner.test('groupBy - 数量为零时应正确统计', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['部门', '物品', '数量'];
+    handler.cleanedData = [
+      ['人事部', '打印纸', 0],
+      ['人事部', '签字笔', 5],
+      ['财务部', '计算器', 0],
+      ['财务部', '账本', 10]
+    ];
+    
+    const result = handler.groupBy('部门', '数量', 'sum');
+    
+    Assert.equal(result['人事部'], 5, '人事部总数量应为5（0+5）');
+    Assert.equal(result['财务部'], 10, '财务部总数量应为10（0+10）');
+  });
+
+  testRunner.test('getSummary - 包含零值时应正确计算统计摘要', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['物品', '数量'];
+    handler.cleanedData = [
+      ['打印纸', 0],
+      ['签字笔', 10],
+      ['计算器', 0],
+      ['文件夹', 20]
+    ];
+    
+    const result = handler.getSummary('数量');
+    
+    Assert.equal(result.sum, 30, '总和应为30（0+10+0+20）');
+    Assert.equal(result.count, 2, '有效数据计数应为2（过滤零值）');
+  });
+
+  // ========================
+  // 边界测试：金额列混入文字的情况
+  // ========================
+
+  testRunner.test('parseNumber - 金额列混入文字应返回0', () => {
+    const handler = new ExcelHandler();
+    
+    Assert.equal(handler.parseNumber('暂无'), 0, '"暂无"应返回0');
+    Assert.equal(handler.parseNumber('待填写'), 0, '"待填写"应返回0');
+    Assert.equal(handler.parseNumber('申请中'), 0, '"申请中"应返回0');
+    Assert.equal(handler.parseNumber('100元'), 100, '"100元"应提取数字100');
+    Assert.equal(handler.parseNumber('金额：500'), 500, '"金额：500"应提取数字500');
+  });
+
+  testRunner.test('groupBy - 金额列有非数字字符时应正确统计', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['部门', '物品', '金额'];
+    handler.cleanedData = [
+      ['人事部', '打印纸', '850元'],
+      ['人事部', '签字笔', '待填写'],
+      ['财务部', '计算器', '¥340'],
+      ['财务部', '账本', '暂无']
+    ];
+    
+    const result = handler.groupBy('部门', '金额', 'sum');
+    
+    Assert.equal(result['人事部'], 850, '人事部总金额应为850（有效金额）');
+    Assert.equal(result['财务部'], 340, '财务部总金额应为340（有效金额）');
+  });
+
+  testRunner.test('getSummary - 金额列混入文字时应正确计算', () => {
+    const handler = new ExcelHandler();
+    handler.headers = ['物品', '金额'];
+    handler.cleanedData = [
+      ['打印纸', '100元'],
+      ['签字笔', '待填写'],
+      ['计算器', '200'],
+      ['文件夹', '申请中']
+    ];
+    
+    const result = handler.getSummary('金额');
+    
+    Assert.equal(result.sum, 300, '总金额应为300（仅有效数字）');
+    Assert.equal(result.count, 2, '有效数据计数应为2');
+  });
+
+  // ========================
   // 测试：数据预览功能
   // ========================
 
